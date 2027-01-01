@@ -14,9 +14,7 @@ from IPython.display import display, clear_output
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
-from procesar import (provincias, recortar_provincia, estadisticas_provincia,
-                      recortar_para_mapa, recortar_treecover_mapa,
-                      PIXEL_KM2, PIXEL_M2)
+from procesar import provincias, recortar, bosque_en, estadisticas_provincia
 
 # ─── datos globales ─────────────────────────────────────────
 
@@ -43,7 +41,7 @@ def _nf(v):
 
 # ─── panel ──────────────────────────────────────────────────
 
-def mostrar_provincia(provincia):
+def mostrar_provincia(provincia, anio=2025):
     """Genera mapa + gráfico + estadísticas de una provincia."""
     import geopandas as gpd
 
@@ -52,18 +50,24 @@ def mostrar_provincia(provincia):
 
     print(f"Procesando {provincia}...")
 
-    # Recortar datos (1D para estadísticas)
-    ly_flat = recortar_provincia("lossyear", geom)
-    tc_flat = recortar_provincia("treecover2000", geom)
-    min_len = min(len(ly_flat), len(tc_flat))
-    ly_flat = ly_flat[:min_len]
-    tc_flat = tc_flat[:min_len]
+    ly_2d, tc_2d, area = recortar(geom)
+    stats = estadisticas_provincia(ly_2d, tc_2d, area, provincia)
+    queda = bosque_en(ly_2d, tc_2d, anio)
+    queda_km2 = float(area[queda].sum()) / 1e6
 
-    stats = estadisticas_provincia(ly_flat, tc_flat, provincia)
+    # Límite de la provincia, en las mismas coordenadas que los rásteres
+    limite = geom.to_crs(epsg=4326)
+    res = 0.00025
+    o, s, e, n = limite.total_bounds
+    ext = (np.floor(o / res) * res, np.ceil(e / res) * res,
+           np.floor(s / res) * res, np.ceil(n / res) * res)
+    aspecto = 1 / np.cos(np.radians((s + n) / 2))
 
-    # Recortar datos (2D para mapas)
-    ly_2d = recortar_para_mapa(geom)
-    tc_2d = recortar_treecover_mapa(geom)
+    def dibujar_limite(ax):
+        limite.boundary.plot(ax=ax, color="black", linewidth=1.1, aspect=None)
+        ax.set_xlim(ext[0], ext[1])
+        ax.set_ylim(ext[2], ext[3])
+        ax.set_aspect(aspecto)
 
     # ── figura con 3 paneles ──
     fig = plt.figure(figsize=(16, 14))
@@ -73,7 +77,9 @@ def mostrar_provincia(provincia):
     ax_mapa = fig.add_subplot(gs[0, 0])
     data = ly_2d.astype(float)
     data[data == 0] = np.nan
-    ax_mapa.imshow(data, cmap=CMAP_CUSTOM, norm=NORM, interpolation="nearest")
+    ax_mapa.imshow(data, cmap=CMAP_CUSTOM, norm=NORM, interpolation="nearest",
+                   extent=ext)
+    dibujar_limite(ax_mapa)
     ax_mapa.set_title(f"Pérdida boscosa – {provincia}\n(2001–2025)",
                       fontsize=14, fontweight="bold")
     ax_mapa.axis("off")
@@ -84,19 +90,20 @@ def mostrar_provincia(provincia):
     cbar.ax.set_yticklabels(["2001", "2005", "2010", "2015", "2020", "2025"])
     cbar.set_label("Año de pérdida")
 
-    # 2) Mapa de cobertura 2000
+    # 2) Bosque que queda en el año elegido
     ax_cob = fig.add_subplot(gs[0, 1])
-    tc_vis = tc_2d.astype(float)
-    tc_vis[tc_vis == 0] = np.nan
-    ax_cob.imshow(tc_vis, cmap="Greens", vmin=0, vmax=100, interpolation="nearest")
-    ax_cob.set_title(f"Cobertura arbórea 2000 – {provincia}",
+    tc_vis = np.where(queda, tc_2d.astype(float), np.nan)
+    ax_cob.imshow(tc_vis, cmap="Greens", vmin=0, vmax=100, interpolation="nearest",
+                  extent=ext)
+    dibujar_limite(ax_cob)
+    ax_cob.set_title(f"Bosque en {anio}: {_nf(queda_km2)} km²\n{provincia}",
                      fontsize=14, fontweight="bold")
     ax_cob.axis("off")
     sm2 = plt.cm.ScalarMappable(cmap=plt.cm.Greens,
                                 norm=plt.Normalize(0, 100))
     sm2.set_array([])
     cbar2 = fig.colorbar(sm2, ax=ax_cob, fraction=0.03, pad=0.02)
-    cbar2.set_label("Cobertura (%)")
+    cbar2.set_label("Cobertura en 2000 (%)")
 
     # 3) Gráfico de barras
     ax_bar = fig.add_subplot(gs[1, :])
@@ -106,17 +113,18 @@ def mostrar_provincia(provincia):
     ax_bar.bar([str(a) for a in anios], valores, color=colors, edgecolor="none")
     ax_bar.set_xlabel("Año", fontsize=12)
     ax_bar.set_ylabel("Pérdida (km²)", fontsize=12)
-    ax_bar.set_title(f"Pérdida boscosa anual – {provincia}", fontsize=13, fontweight="bold")
+    ax_bar.set_title(f"Pérdida boscosa anual – {provincia}", fontsize=13, fontweight="bold",
+                     pad=40)
     ax_bar.tick_params(axis="x", rotation=45)
 
-    # Caja de estadísticas
-    txt = (f"Bosque en 2000: {_nf(stats['bosque_2000_km2'])} km²\n"
-           f"Pérdida total: {_nf(stats['perdida_total_km2'])} km²\n"
-           f"  ({_nf(stats['perdida_total_m2'])} m²)\n"
-           f"Porcentaje perdido: {stats['pct_bosque_perdido']:.1f}%")
-    ax_bar.text(0.98, 0.95, txt, transform=ax_bar.transAxes,
-                ha="right", va="top", fontsize=11,
-                bbox=dict(boxstyle="round", fc="white", alpha=0.9))
+    # Caja de estadísticas: fuera del gráfico, entre el título y las barras
+    txt = (f"Bosque en 2000: {_nf(stats['bosque_2000_km2'])} km²   |   "
+           f"Pérdida total: {_nf(stats['perdida_total_km2'])} km² "
+           f"({stats['perdida_total_m2']:,} m²)   |   "
+           f"Perdido: {stats['pct_bosque_perdido']:.1f}%")
+    ax_bar.text(0.5, 1.03, txt, transform=ax_bar.transAxes,
+                ha="center", va="bottom", fontsize=11,
+                bbox=dict(boxstyle="round", fc="white", ec="gray"))
 
     # Créditos
     fig.text(0.5, 0.01,
@@ -130,6 +138,7 @@ def mostrar_provincia(provincia):
     print(f"  {provincia}")
     print(f"{'─'*50}")
     print(f"  Bosque en 2000:      {_nf(stats['bosque_2000_km2'])} km²")
+    print(f"  Bosque en {anio}:      {_nf(queda_km2)} km²")
     print(f"  Pérdida total:       {_nf(stats['perdida_total_km2'])} km²")
     print(f"                       {_nf(stats['perdida_total_m2'])} m²")
     print(f"  Porcentaje perdido:  {stats['pct_bosque_perdido']:.1f}%")
@@ -154,11 +163,7 @@ def comparar_provincias():
         row = GDF[GDF["PROVINCIA"] == nombre]
         geom = row.copy()
 
-        ly_flat = recortar_provincia("lossyear", geom)
-        tc_flat = recortar_provincia("treecover2000", geom)
-        min_len = min(len(ly_flat), len(tc_flat))
-
-        stats = estadisticas_provincia(ly_flat[:min_len], tc_flat[:min_len], nombre)
+        stats = estadisticas_provincia(*recortar(geom), nombre)
         resultados.append(stats)
         print(f"  {nombre}: {stats['perdida_total_km2']:.2f} km²")
 
@@ -226,6 +231,10 @@ def crear_panel():
         layout=widgets.Layout(width="350px"),
     )
 
+    anio = widgets.IntSlider(value=2025, min=2000, max=2025,
+                             description="Bosque en:",
+                             continuous_update=False)
+
     btn = widgets.Button(description="📊 Ver provincia",
                          button_style="primary",
                          layout=widgets.Layout(width="180px"))
@@ -239,7 +248,7 @@ def crear_panel():
     def on_click(_):
         with out:
             clear_output(wait=True)
-            mostrar_provincia(dd.value)
+            mostrar_provincia(dd.value, anio.value)
 
     def on_comp(_):
         with out:
@@ -254,10 +263,10 @@ def crear_panel():
         "<p style='color:gray'>Hansen/UMD Global Forest Change v1.13 (2001–2025) · 30 m</p>"
     )
 
-    controles = widgets.HBox([dd, btn, btn_comp])
+    controles = widgets.VBox([widgets.HBox([dd, anio]), widgets.HBox([btn, btn_comp])])
     panel = widgets.VBox([titulo, controles, out])
     display(panel)
 
     # Mostrar primera provincia automáticamente
     with out:
-        mostrar_provincia(dd.value)
+        mostrar_provincia(dd.value, anio.value)
