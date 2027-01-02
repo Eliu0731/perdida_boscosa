@@ -3,14 +3,14 @@ panel_perdida.py – Panel interactivo (ipywidgets) para Colab
 Pérdida boscosa por provincia de República Dominicana
 Hansen/UMD Global Forest Change v1.13 (2001–2025)
 """
-import os, sys
+import os, sys, tempfile
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap, BoundaryNorm
 import ipywidgets as widgets
-from IPython.display import display, clear_output
+from IPython.display import display, clear_output, Image as IPImage
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
@@ -97,6 +97,14 @@ def dibujar_capas(ax, c):
 
 
 # ─── panel ──────────────────────────────────────────────────
+
+def _ver(fig, ruta=None):
+    """Guarda la figura y la enseña como imagen (plt.show() no muestra nada con Agg)."""
+    ruta = ruta or os.path.join(tempfile.gettempdir(), "perdida_vista.png")
+    fig.savefig(ruta, dpi=150, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    display(IPImage(filename=ruta, width=1100))
+
 
 def mostrar_provincia(provincia, anio=2025, pueblos=0, picos=0, montanas=0, rios=False,
                       titulo="", autor=CREDITO, salida=None, progreso=None):
@@ -206,10 +214,7 @@ def mostrar_provincia(provincia, anio=2025, pueblos=0, picos=0, montanas=0, rios
     fig.text(0.5, 0.01, fuentes + (f"  |  {autor}" if autor else ""),
              ha="center", fontsize=9, color="gray")
 
-    if salida:
-        fig.savefig(salida, dpi=200, bbox_inches="tight", facecolor="white")
-
-    plt.show()
+    _ver(fig, salida)
 
     # Tabla resumen
     print(f"\n{'─'*50}")
@@ -280,7 +285,7 @@ def comparar_provincias():
              "Datos: Hansen/UMD/Google/USGS/NASA – Global Forest Change v1.13  |  @elisaurysuárez",
              ha="center", fontsize=9, color="gray")
     fig.tight_layout()
-    plt.show()
+    _ver(fig)
 
     # Tabla completa
     print(f"\n{'─'*80}")
@@ -302,7 +307,6 @@ def comparar_provincias():
 def crear_panel(carpeta="salidas_perdida"):
     """Panel interactivo: elegir provincia, año y capas, y pulsar «Generar mapa»."""
     import traceback
-    from IPython.display import Image as IPImage
     os.makedirs(carpeta, exist_ok=True)
     est = {"description_width": "120px"}
     ancho = lambda: widgets.Layout(width="440px")
