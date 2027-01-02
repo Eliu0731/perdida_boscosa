@@ -165,19 +165,14 @@ def mostrar_provincia(provincia, anio=2025, pueblos=0, picos=0, montanas=0, rios
 
     # 2) Bosque que queda en el año elegido
     ax_cob = fig.add_subplot(gs[0, 1])
-    tc_vis = np.where(queda, tc_2d.astype(float), np.nan)
-    ax_cob.imshow(tc_vis, cmap="Greens", vmin=0, vmax=100, interpolation="nearest",
-                  extent=ext)
+    verde = np.where(queda, 1.0, np.nan)
+    ax_cob.imshow(verde, cmap=ListedColormap(["#1b7837"]), vmin=0, vmax=1,
+                  interpolation="nearest", extent=ext)
     dibujar_limite(ax_cob)
     dibujar_capas(ax_cob, capas)
     ax_cob.set_title(f"Bosque en {anio}: {_nf(queda_km2)} km²\n{provincia}",
                      fontsize=14, fontweight="bold")
     ax_cob.axis("off")
-    sm2 = plt.cm.ScalarMappable(cmap=plt.cm.Greens,
-                                norm=plt.Normalize(0, 100))
-    sm2.set_array([])
-    cbar2 = fig.colorbar(sm2, ax=ax_cob, fraction=0.03, pad=0.02)
-    cbar2.set_label("Cobertura en 2000 (%)")
 
     # 3) Gráfico de barras
     ax_bar = fig.add_subplot(gs[1, :])
