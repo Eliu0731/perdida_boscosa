@@ -2,3 +2,5 @@ datos/
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+salidas_perdida/
+datos_capas/

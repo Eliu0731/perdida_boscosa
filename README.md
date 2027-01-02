@@ -8,7 +8,7 @@ Mapas y gráficos de pérdida boscosa 2001–2025, en km² y m².
 
 1. Pulsa **Open in Colab**.
 2. En el menú, **Entorno de ejecución → Ejecutar todas**.
-3. Elige la provincia y el año, y pulsa **Ver provincia**.
+3. Elige la provincia, el año y las capas (pueblos, picos, montañas, ríos), y pulsa **Generar mapa**.
 
 La primera vez descarga unos 250 MB de datos.
 
